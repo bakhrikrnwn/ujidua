@@ -1,0 +1,28 @@
+tests/config.yaml
+tests/evidence/
+.sass-cache
+*.swp
+.DS_Store
+vendor/*
+.rbenv-version
+.rvmrc
+
+# Files uploaded through /upload (keep the seeded ones)
+public/uploads/*
+!public/uploads/some-file.txt
+!public/uploads/textfile.txt
+!public/uploads/sample.csv
+!public/uploads/sample.json
+!public/uploads/sample.pdf
+!public/uploads/jqueryui/
+
+# Users created through /api/users
+tmp/
+
+# Node & E2E test outputs
+node_modules/
+playwright-report/
+test-results/
+cypress/screenshots/
+cypress/videos/
+rackup.log

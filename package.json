@@ -1,0 +1,17 @@
+{
+  "name": "the-internet-e2e-comparison",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Comparative E2E testing suite (Playwright vs Cypress) with CDP Slow 3G throttling for the-internet",
+  "scripts": {
+    "test:playwright": "playwright test",
+    "test:playwright:slow3g": "cross-env NETWORK_PROFILE=slow3g playwright test",
+    "test:cypress": "node tests/shared/run-cypress.js run --browser chrome --headless",
+    "test:cypress:slow3g": "cross-env NETWORK_PROFILE=slow3g node tests/shared/run-cypress.js run --browser chrome --headless"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "cross-env": "^7.0.3",
+    "cypress": "^14.3.0"
+  }
+}

@@ -1,0 +1,86 @@
+name: E2E Comparative Experiment (Playwright vs Cypress)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Optional override BASE_URL (leave empty to use local bundle exec rackup -p 4567)'
+        required: false
+        default: ''
+
+concurrency:
+  group: e2e-experiment-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-compare:
+    name: ${{ matrix.framework }} (${{ matrix.network_profile }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [playwright, cypress]
+        network_profile: [normal, slow3g]
+    env:
+      BASE_URL: ${{ inputs.base_url != '' && inputs.base_url || 'http://localhost:4567' }}
+      NETWORK_PROFILE: ${{ matrix.network_profile }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Ruby & Bundler (for local rackup target)
+        if: inputs.base_url == ''
+        uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        if: matrix.framework == 'playwright'
+        run: npx playwright install chromium --with-deps
+
+      - name: Start local the-internet server on port 4567
+        if: inputs.base_url == ''
+        env:
+          RACK_ENV: production
+        run: |
+          bundle exec rackup -p 4567 > rackup.log 2>&1 &
+          for i in $(seq 1 50); do
+            curl -sf http://localhost:4567/ > /dev/null && break
+            sleep 0.2
+          done
+          curl -sf http://localhost:4567/ > /dev/null || { cat rackup.log; exit 1; }
+
+      - name: Run Playwright E2E suite
+        if: matrix.framework == 'playwright'
+        run: npx playwright test
+
+      - name: Run Cypress E2E suite
+        if: matrix.framework == 'cypress'
+        run: npx cypress run --browser chrome --headless
+
+      - name: Upload experiment artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ matrix.framework }}-${{ matrix.network_profile }}
+          if-no-files-found: ignore
+          path: |
+            playwright-report/
+            test-results/
+            cypress/screenshots/
+            rackup.log
