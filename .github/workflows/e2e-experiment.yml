@@ -66,12 +66,85 @@ jobs:
           curl -sf http://localhost:4567/ > /dev/null || { cat rackup.log; exit 1; }
 
       - name: Run Playwright E2E suite
+        id: run_playwright
         if: matrix.framework == 'playwright'
         run: npx playwright test
 
       - name: Run Cypress E2E suite
+        id: run_cypress
         if: matrix.framework == 'cypress'
         run: npx cypress run --browser chrome --headless
+
+      - name: Summarize defect detection & export CSV
+        if: always() && (steps.run_playwright.outcome == 'success' || steps.run_playwright.outcome == 'failure' || steps.run_cypress.outcome == 'success' || steps.run_cypress.outcome == 'failure')
+        env:
+          TOOL: ${{ matrix.framework }}
+          NETWORK: ${{ matrix.network_profile }}
+          PLAYWRIGHT_OUTCOME: ${{ steps.run_playwright.outcome }}
+          CYPRESS_OUTCOME: ${{ steps.run_cypress.outcome }}
+          COMMIT_SHA: ${{ github.sha }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          if [ "$PLAYWRIGHT_OUTCOME" = "success" ] || [ "$PLAYWRIGHT_OUTCOME" = "failure" ]; then
+            OUTCOME="$PLAYWRIGHT_OUTCOME"
+          elif [ "$CYPRESS_OUTCOME" = "success" ] || [ "$CYPRESS_OUTCOME" = "failure" ]; then
+            OUTCOME="$CYPRESS_OUTCOME"
+          else
+            exit 0
+          fi
+
+          if [ "$OUTCOME" = "failure" ]; then
+            STATUS_TES="Fail"
+          else
+            STATUS_TES="Pass"
+          fi
+
+          if [ "$NETWORK" = "normal" ]; then
+            if [ "$OUTCOME" = "failure" ]; then
+              KETERANGAN="Terdeteksi"
+              SKOR="1"
+            else
+              KETERANGAN="Tidak Terdeteksi (False Negative)"
+              SKOR="0"
+            fi
+          else
+            KETERANGAN="Perlu cek log (uji jaringan Slow 3G)"
+            SKOR="-"
+          fi
+
+          SHORT_SHA="${COMMIT_SHA:0:7}"
+          SUBJECT="${COMMIT_MSG%%$'\n'*}"
+          SUBJECT="${SUBJECT//$'\r'/}"
+          if [ -z "$SUBJECT" ]; then
+            SUBJECT="$(git log -1 --pretty=%s 2>/dev/null || echo 'N/A')"
+          fi
+          COMMIT_LABEL="${SHORT_SHA} - ${SUBJECT}"
+          COMMIT_MD="${COMMIT_LABEL//|/\\|}"
+
+          {
+            echo "### Rekap Deteksi Defek (${TOOL} - ${NETWORK})"
+            echo ""
+            echo "| Commit | Tool | Jaringan | Status Tes | Keterangan Deteksi | Skor |"
+            echo "| --- | --- | --- | --- | --- | --- |"
+            echo "| ${COMMIT_MD} | ${TOOL} | ${NETWORK} | ${STATUS_TES} | ${KETERANGAN} | ${SKOR} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          csv_escape() {
+            local s="$1"
+            s="${s//\"/\"\"}"
+            printf '"%s"' "$s"
+          }
+
+          {
+            echo "Commit,Tool,Jaringan,Status Tes,Keterangan Deteksi,Skor"
+            printf '%s,%s,%s,%s,%s,%s\n' \
+              "$(csv_escape "$COMMIT_LABEL")" \
+              "$(csv_escape "$TOOL")" \
+              "$(csv_escape "$NETWORK")" \
+              "$(csv_escape "$STATUS_TES")" \
+              "$(csv_escape "$KETERANGAN")" \
+              "$(csv_escape "$SKOR")"
+          } > hasil-deteksi.csv
 
       - name: Upload experiment artifacts
         if: always()
@@ -84,3 +157,4 @@ jobs:
             test-results/
             cypress/screenshots/
             rackup.log
+            hasil-deteksi.csv
